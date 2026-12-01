@@ -801,8 +801,14 @@ export const WORKSPACE_TOOL_DEFINITIONS: WorkspaceToolDefinition[] = [
   },
   {
     name: "bash",
-    description:
-      "Run a simple shell command in an OS sandbox with network access denied and filesystem writes confined to the workspace. Prefer structured tools. Exception: a `mari ...` command sent alone (no ; | && or redirection) skips the sandbox and runs against the app, so `mari ... --apply` writes are yours to run. If MARI_SHELL_ALLOW_NETWORK is set, the command runs in the host shell instead - network and filesystem unrestricted, so act as if the command runs as the user.",
+    // Resolved at prompt-build time, not module-load, so the description Mari reads matches
+    // the runtime: with MARI_SHELL_ALLOW_NETWORK on the shell has network, and the model must
+    // not be told "network access denied" or it refuses live URLs before trying.
+    get description() {
+      return mariShellAllowNetwork()
+        ? "Run a shell command. MARI_SHELL_ALLOW_NETWORK is set, so this runs in the host shell (not the OS sandbox) with network access and full filesystem, as the server user - you can open live URLs and fetch external sites. Prefer structured tools for file work. Exception: a `mari ...` command sent alone (no ; | && or redirection) runs against the app, so `mari ... --apply` writes are yours to run."
+        : "Run a simple shell command in an OS sandbox with network access denied and filesystem writes confined to the workspace. Prefer structured tools. Exception: a `mari ...` command sent alone (no ; | && or redirection) skips the sandbox and runs against the app, so `mari ... --apply` writes are yours to run.";
+    },
     parameters: {
       type: "object",
       properties: { command: { type: "string" }, timeout: { type: "integer", minimum: 1, maximum: 300 } },
