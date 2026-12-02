@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink } from "node:fs/promises";
@@ -31,6 +31,45 @@ export const MARI_SHELL_ALLOW_NETWORK_ENV = "MARI_SHELL_ALLOW_NETWORK";
 
 export function mariShellAllowNetwork(): boolean {
   return ["1", "true", "yes", "on"].includes((process.env[MARI_SHELL_ALLOW_NETWORK_ENV] ?? "").trim().toLowerCase());
+}
+
+/**
+ * Windows: the model writes bash, so a POSIX shell beats cmd, which misparses pipes and `;` and
+ * reports the failures as `Could not resolve host` - a fake DNS block that made the model conclude
+ * the network was down. Resolution order: explicit $BASH_PATH, `bash` on PATH, the Git-for-Windows
+ * install next to `git`, then `wsl bash`. Returns null when nothing is found so the caller falls
+ * back to cmd.exe.
+ */
+const BASH_ARGS = ["--noprofile", "--norc", "-c"];
+
+export function findWindowsPosixShell(env: NodeJS.ProcessEnv): { shell: string; argsPrefix: string[] } | null {
+  // Order matters: an explicit override, then a real bash (Git for Windows or bash on PATH),
+  // and only then the WSL shim. On Windows `bash` on PATH is often the WSL shim
+  // (C:\Windows\System32\bash.exe), which exits with no output when no distro is set as
+  // default - so we prefer a self-contained bash over it.
+  if (env.BASH_PATH) return { shell: env.BASH_PATH, argsPrefix: BASH_ARGS };
+  const which = (name: string): string | null => {
+    try {
+      return execFileSync("where", [name], { encoding: "utf8", timeout: 3000 })
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const git = which("git");
+  if (git) {
+    const candidate = join(dirname(dirname(git)), "bin", "bash.exe");
+    if (existsSync(candidate)) return { shell: candidate, argsPrefix: BASH_ARGS };
+  }
+  for (const line of which("bash")?.split(/\r?\n/) ?? []) {
+    const path = line.trim();
+    if (path && !/system32[\\/]bash\.exe$/iu.test(path) && existsSync(path)) return { shell: path, argsPrefix: BASH_ARGS };
+  }
+  const wsl = which("wsl");
+  if (wsl) return { shell: wsl, argsPrefix: ["-e", "bash", ...BASH_ARGS] };
+  return null;
 }
 
 export type WorkspaceShellSandboxStatus =
@@ -1164,8 +1203,14 @@ export async function spawnWorkspaceSandboxedShell(input: SpawnWorkspaceShellInp
     let child: ChildProcess;
     let cleanup: () => Promise<void> = async () => {};
     if (process.platform === "win32") {
-      const shell = process.env.COMSPEC || "cmd.exe";
-      child = spawn(shell, ["/d", "/s", "/c", input.command], { cwd: workspaceRoot, env, windowsHide: true, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      // Prefer a real POSIX shell - see findWindowsPosixShell.
+      const posix = findWindowsPosixShell(env);
+      if (posix) {
+        child = spawn(posix.shell, [...posix.argsPrefix, input.command], { cwd: workspaceRoot, env, windowsHide: true, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      } else {
+        const shell = process.env.COMSPEC || "cmd.exe";
+        child = spawn(shell, ["/d", "/s", "/c", input.command], { cwd: workspaceRoot, env, windowsHide: true, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      }
     } else {
       child = spawn("/bin/bash", ["--noprofile", "--norc", "-c", input.command], { cwd: workspaceRoot, env, windowsHide: true, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     }

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   MARI_SHELL_ALLOW_NETWORK_ENV,
   buildMacosWorkspaceShellProfile,
+  findWindowsPosixShell,
   getWorkspaceShellSandboxStatus,
   linuxBubblewrapArgs,
   mariShellAllowNetwork,
@@ -94,6 +95,18 @@ assert.doesNotMatch(workspaceSource, /spawn\(shell,\s*shellArgs/u);
   } finally {
     if (previousEnv === undefined) delete process.env[envKey];
     else process.env[envKey] = previousEnv;
+  }
+
+  // findWindowsPosixShell: an explicit BASH_PATH always wins, and the bash prefix is the posix one.
+  {
+    const forced = join(tmpdir(), "some", "bash.exe");
+    const withOverride = findWindowsPosixShell({ BASH_PATH: forced });
+    assert.equal(withOverride?.shell, forced);
+    assert.deepEqual(withOverride?.argsPrefix, ["--noprofile", "--norc", "-c"]);
+    // Without an override it resolves some POSIX shell (bash on PATH, Git-for-Windows, or wsl)
+    // or null; either way a resolved shell uses the bash prefix so Mari's syntax parses.
+    const resolved = findWindowsPosixShell({ PATH: process.env.PATH });
+    if (resolved) assert.deepEqual(resolved.argsPrefix.filter((a) => a !== "-e" && a !== "bash"), ["--noprofile", "--norc", "-c"]);
   }
 
   const networkWorkspace = mkdtempSync(join(tmpdir(), "marinara-mari-network-optin-"));

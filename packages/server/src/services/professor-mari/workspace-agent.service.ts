@@ -806,7 +806,7 @@ export const WORKSPACE_TOOL_DEFINITIONS: WorkspaceToolDefinition[] = [
     // not be told "network access denied" or it refuses live URLs before trying.
     get description() {
       return mariShellAllowNetwork()
-        ? "Run a shell command. MARI_SHELL_ALLOW_NETWORK is set, so this runs in the host shell (not the OS sandbox) with network access and full filesystem, as the server user - you can open live URLs and fetch external sites. Prefer structured tools for file work. Exception: a `mari ...` command sent alone (no ; | && or redirection) runs against the app, so `mari ... --apply` writes are yours to run."
+        ? "Run a shell command. MARI_SHELL_ALLOW_NETWORK is set, so this runs in the host shell (not the OS sandbox) with network access and full filesystem, as the server user - you can open live URLs and fetch external sites. On Windows the command runs in a POSIX shell (Git bash or WSL) when one is installed, so bash syntax (pipes, ;, /tmp) works. Prefer structured tools for file work. Exception: a `mari ...` command sent alone (no ; | && or redirection) runs against the app, so `mari ... --apply` writes are yours to run."
         : "Run a simple shell command in an OS sandbox with network access denied and filesystem writes confined to the workspace. Prefer structured tools. Exception: a `mari ...` command sent alone (no ; | && or redirection) skips the sandbox and runs against the app, so `mari ... --apply` writes are yours to run.";
     },
     parameters: {
